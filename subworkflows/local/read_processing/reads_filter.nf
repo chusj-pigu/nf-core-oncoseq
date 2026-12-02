@@ -38,7 +38,7 @@ workflow READS_FILTER {
         ch_input = CAT_FASTQ.out.reads.map { meta, file -> tuple(id:meta.id, file)}
             .mix(ch_fastq.single)
 
-    } else if (!params.skip_mapping) {
+    } else if (!params.skip_mapping && !params.use_bonefish) {
         input
             .map { meta, reads ->
                 def new_meta = modifyMetaId(meta, 'remove_suffix', '', '', '_pass')
