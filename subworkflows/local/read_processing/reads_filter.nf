@@ -46,7 +46,7 @@ workflow READS_FILTER {
             .set { ch_input }
     }
 
-    if (params.skip_mapping) {
+    if (params.skip_mapping || params.use_bonefish) {
 
         ch_bam = cfdna_samplesheet
             .join(input)
