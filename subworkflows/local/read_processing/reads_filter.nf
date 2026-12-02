@@ -119,7 +119,7 @@ workflow READS_FILTER {
 
     }
 
-    if (!params.skip_mapping) {
+    if (!params.skip_mapping && !params.use_bonefish) {
 
         SEQKIT_STATS(ch_reads_out_final)
 
