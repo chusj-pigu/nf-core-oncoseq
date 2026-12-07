@@ -183,7 +183,7 @@ workflow ONCOSEQ {
     }
 
     // cfDNA: filter reads before mapping (unless the input is already mapped)
-    if (is_cfdna && !params.skip_mapping) {
+    if (is_cfdna && !params.skip_mapping && !params.use_bonefish) {
 
         READS_FILTER (
             cfdna_samplesheet,
@@ -203,7 +203,7 @@ workflow ONCOSEQ {
     )
 
     // cfDNA with mapped input: filter the BAM after mapping
-    if (is_cfdna && params.skip_mapping) {
+    if (is_cfdna && (params.skip_mapping || params.use_bonefish)) {
 
         READS_FILTER (
             cfdna_samplesheet,

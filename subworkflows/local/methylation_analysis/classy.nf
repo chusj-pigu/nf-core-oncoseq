@@ -31,6 +31,7 @@ workflow CLASSY {
 
     ch_classy_in = input
         .combine(ref)
+        .join(tumor_types)
 
     CLASSY_COMBINED(ch_classy_in)
 
