@@ -46,14 +46,18 @@ workflow NASVAR {
         .map { meta, _fasta -> meta.id }
 
     ch_in_maf_prepare = ch_bed
-        //.join(ch_chr_names)
         .combine(ch_ref_id)
-        .groupTuple(by:1)       // Only run once per bed file
+        .groupTuple(by:1)
+        .map { meta, bedfile, ref_id ->
+             def meta_bed = bedfile.baseName
+            tuple(id: meta_bed, bedfile, ref_id, meta.id)}
 
     BEDTOOLS_INTERSECT_MAF(ch_in_maf_prepare)
 
     ch_maf_intersected = BEDTOOLS_INTERSECT_MAF.out.maf_sites
         .transpose()
+        .map { _meta, sample, maf ->
+            tuple(id:sample, maf)}
 
     if (params.realtime >= 72) {
 
