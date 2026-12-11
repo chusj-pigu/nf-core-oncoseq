@@ -473,8 +473,8 @@ workflow VARIANT_REPORT {
 
     ch_snp_table = ch_snp_table
         .map { meta,table ->
-            def type = (meta.id =~ /_snp_([^_]+)_vep_filt$/)[0][1]
-            def new_meta = meta.id.replaceFirst(/_snp_[^_]+_vep_filt$/, '')
+            def type = (meta.id =~ /_snp_([^_]+)_vep_filt_region$/)[0][1]
+            def new_meta = meta.id.replaceFirst(/_snp_[^_]+_vep_filt_region$/, '')
             tuple(id:new_meta, table, type)}
         .branch { _meta, table, _type ->
             pos: table.readLines().size() > 1

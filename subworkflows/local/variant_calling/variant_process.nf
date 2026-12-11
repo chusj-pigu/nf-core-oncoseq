@@ -82,7 +82,9 @@ workflow VARIANT_PROCESS {
 
     // Intersect vcf with bed file to keep only variants in regions of interest
 
-    ch_in_bedtools = ch_severus_sniffles_filtered
+    // Filter snp vcf only if run in non-realtime (snp calling is already only done in bed file regions in realtime mode)
+
+    ch_sv_in_bedtools = ch_severus_sniffles_filtered
         .map { meta, vcf, index ->
             def meta_extended = meta.id
             def new_meta = meta.id.replaceAll(/_sv_(severus|sniffles)_vep_filt_support$/, '')
@@ -92,11 +94,40 @@ workflow VARIANT_PROCESS {
             def new_meta = meta_extended.replaceAll('filt_support', 'filt_support_region')
             tuple(id:new_meta, vcf, bedfile)}
 
-    BEDTOOLS_INTERSECT(
-        ch_in_bedtools,
-        [[],[]],
-        "vcf"
-    )
+    if (params.realtime) {
+        ch_in_bedtools = ch_sv_in_bedtools
+
+        BEDTOOLS_INTERSECT(
+            ch_in_bedtools,
+            [[],[]],
+            "vcf"
+        )
+
+         ch_snp_to_query = vep_filt_vcf
+            .filter { meta, _vcf, _index -> meta.id.contains('snp')}
+            .map { meta, vcf, index ->
+                def new_meta = meta.id.replaceAll('filt', 'filt_region')
+                tuple(id:new_meta, vcf, index)}
+
+    } else {
+        ch_snp_in_bedtools = vep_filt_vcf
+            .filter { meta, _vcf, _index -> meta.id.contains('snp')}
+            .combine(bed, by: 0)
+            .map { meta, vcf, _index, bedfile ->
+                def new_meta = meta.id.replaceAll('filt', 'filt_region')
+                tuple(id:new_meta, vcf, bedfile)}
+        ch_in_bedtools = ch_sv_in_bedtools
+            .mix(ch_snp_in_bedtools)
+
+        BEDTOOLS_INTERSECT(
+            ch_in_bedtools,
+            [[],[]],
+            "vcf"
+        )
+
+         ch_snp_to_query = BEDTOOLS_INTERSECT.out.intersect
+            .filter { meta, _vcf -> meta.id.contains('snp')}
+    }
 
     // Remove vcf header for easier processing in SV_PROCESS
 
@@ -115,6 +146,7 @@ workflow VARIANT_PROCESS {
     // Filter variants with HIGH and MODERATE impacts, create region file expected by figeno and tables for reports
     ch_sv_vcf = BCFTOOLS_RM_HEADER.out.vcf
         .mix(BEDTOOLS_INTERSECT.out.intersect)
+        .filter { meta, _vcf -> meta.id =~ /sv_(severus|sniffles)_vep_(filt_support_region|filt_empty)$|_sv_stellerator$/}
         .map { meta, vcf ->
             def new_meta = meta.id.replaceFirst(/_sv_(severus|sniffles)_vep_(filt_support_region|filt_empty)$|_sv_stellerator$/, '')
             tuple(id:new_meta, vcf)
@@ -167,12 +199,14 @@ workflow VARIANT_PROCESS {
 
     FIGENO_PAN_CHR(ch_delly_figeno)
 
-    ch_snp_filt = vep_filt_vcf
-        .filter { meta, _vcf, _index -> meta.id.contains('snp')}
+    /*
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     SNP PROCESSING
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    */
 
-    // Table for Filtered snps :
     BCFTOOLS_QUERY_SNP(
-        ch_snp_filt,
+        ch_snp_to_query,
         [],
         [],
         []
