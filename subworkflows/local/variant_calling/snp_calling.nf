@@ -37,16 +37,19 @@ workflow SNP_CALLING {
 
     main:
 
-    // Initialize empty channel for collecting software versions
     ch_versions = channel.empty()
-
-    // Extract just the reference FASTA and its index from the reference channel
-    ch_bam_reg= bam
-        .join(bed)
-
     ch_clairsto_final = channel.empty()
 
-    if (!params.realtime) {
+    if (params.realtime) {
+        ch_bam_reg = bam
+            .join(bed)
+    } else {
+
+        ch_bam_reg= bam
+            .map { meta, bamfile, bai ->
+                tuple(meta, bamfile, bai, [])
+            }
+
         CLAIRS_TO_CALL(
             ch_bam_reg,
             ref,
