@@ -112,9 +112,13 @@ workflow VARIANT_PROCESS {
     } else {
         ch_snp_in_bedtools = vep_filt_vcf
             .filter { meta, _vcf, _index -> meta.id.contains('snp')}
+            .map { meta, vcf, index ->
+                def meta_extended = meta.id
+                def new_meta = meta.id.replaceAll(/_snp_(clair3|clairsto|deepsomatic)_vep_filt$/, '')
+                tuple(id:new_meta, vcf, index, meta_extended)}
             .combine(bed, by: 0)
-            .map { meta, vcf, _index, bedfile ->
-                def new_meta = meta.id.replaceAll('filt', 'filt_region')
+            .map { _meta, vcf, _index, meta_extended, bedfile ->
+                def new_meta = meta_extended.replaceAll('filt', 'filt_region')
                 tuple(id:new_meta, vcf, bedfile)}
         ch_in_bedtools = ch_sv_in_bedtools
             .mix(ch_snp_in_bedtools)
