@@ -131,7 +131,7 @@ workflow VARIANT_PROCESS {
         )
 
         HTSLIB_BGZIPTABIX(
-            BEDTOOLS_INTERSECT.out.intersect,
+            BEDTOOLS_INTERSECT.out.intersect.map{meta,vcf -> tuple(meta, vcf, [], [])},
             "compress",
             true,
             "vcf"
