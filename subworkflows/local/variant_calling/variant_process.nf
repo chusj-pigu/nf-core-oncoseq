@@ -6,6 +6,7 @@
 include { BCFTOOLS_VIEW as BCFTOOLS_FILTER_SV  } from '../../../modules/nf-core/bcftools/view/main'
 include { BCFTOOLS_VIEW as BCFTOOLS_RM_HEADER  } from '../../../modules/nf-core/bcftools/view/main'
 include { BEDTOOLS_INTERSECT                   } from '../../../modules/nf-core/bedtools/intersect/main'
+include { HTSLIB_BGZIPTABIX                    } from '../../../modules/nf-core/htslib/bgziptabix'
 include { SV_PROCESS                           } from '../../../modules/local/vcf_process/main.nf'
 include { FIGENO_SV_FIGURE as FIGENO_FUSION    } from '../../../modules/local/figeno/main.nf'
 include { FIGENO_SV_FIGURE as FIGENO_OTHER     } from '../../../modules/local/figeno/main.nf'
@@ -129,8 +130,16 @@ workflow VARIANT_PROCESS {
             "vcf"
         )
 
-         ch_snp_to_query = BEDTOOLS_INTERSECT.out.intersect
-            .filter { meta, _vcf -> meta.id.contains('snp')}
+        HTSLIB_BGZIPTABIX(
+            BEDTOOLS_INTERSECT.out.intersect,
+            "compress",
+            true,
+            "vcf"
+        )
+
+         ch_snp_to_query = HTSLIB_BGZIPTABIX.out.output
+            .join(HTSLIB_BGZIPTABIX.out.index)
+            .filter { meta, _vcf, _tbi -> meta.id.contains('snp')}
     }
 
     // Remove vcf header for easier processing in SV_PROCESS
