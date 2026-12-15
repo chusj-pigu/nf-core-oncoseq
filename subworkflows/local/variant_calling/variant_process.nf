@@ -130,8 +130,13 @@ workflow VARIANT_PROCESS {
             "vcf"
         )
 
+        ch_snp_to_bgzip = BEDTOOLS_INTERSECT.out.intersect
+            .filter { meta, _vcf -> meta.id =~ /snp_(clair3|clairsto|deepsomatic)_vep_filt_region$/}
+            .map { meta, vcf ->
+                tuple(meta, vcf, [], [])}
+
         HTSLIB_BGZIPTABIX(
-            BEDTOOLS_INTERSECT.out.intersect.map{meta,vcf -> tuple(meta, vcf, [], [])},
+            ch_snp_to_bgzip,
             "compress",
             true,
             "vcf"
@@ -139,7 +144,6 @@ workflow VARIANT_PROCESS {
 
          ch_snp_to_query = HTSLIB_BGZIPTABIX.out.output
             .join(HTSLIB_BGZIPTABIX.out.index)
-            .filter { meta, _vcf, _tbi -> meta.id.contains('snp')}
     }
 
     // Remove vcf header for easier processing in SV_PROCESS
