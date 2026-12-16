@@ -95,6 +95,13 @@ workflow VARIANT_PROCESS {
             def new_meta = meta_extended.replaceAll('filt_support', 'filt_support_region')
             tuple(id:new_meta, vcf, bedfile)}
 
+    // Normalise SNP ids so empty VCFs follow the regular SNP path
+    ch_snp_vcf = vep_filt_vcf
+        .filter { meta, _vcf, _index -> meta.id.contains('snp') }
+        .map { meta, vcf, index ->
+            tuple(id: meta.id.replaceFirst(/_vep_filt_empty$/, '_vep_filt'), vcf, index)
+        }
+
     if (params.realtime) {
         ch_in_bedtools = ch_sv_in_bedtools
 
@@ -104,14 +111,13 @@ workflow VARIANT_PROCESS {
             "vcf"
         )
 
-         ch_snp_to_query = vep_filt_vcf
-            .filter { meta, _vcf, _index -> meta.id.contains('snp')}
+         ch_snp_to_query = ch_snp_vcf
             .map { meta, vcf, index ->
                 def new_meta = meta.id.replaceAll('filt', 'filt_region')
                 tuple(id:new_meta, vcf, index)}
 
     } else {
-        ch_snp_in_bedtools = vep_filt_vcf
+        ch_snp_in_bedtools = ch_snp_vcf
             .filter { meta, _vcf, _index -> meta.id.contains('snp')}
             .map { meta, vcf, index ->
                 def meta_extended = meta.id
@@ -149,7 +155,7 @@ workflow VARIANT_PROCESS {
     // Remove vcf header for easier processing in SV_PROCESS
 
     ch_in_rm_header = vep_filt_vcf
-        .filter { meta, _vcf, _index -> meta.id =~ /stellerator|empty/}
+        .filter { meta, _vcf, _index -> meta.id =~ /stellerator|empty/ && !meta.id.contains('snp') }
 
     BCFTOOLS_RM_HEADER(
         ch_in_rm_header,
