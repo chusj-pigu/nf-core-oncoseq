@@ -21,33 +21,12 @@ workflow READS_FILTER {
     // Input channels:
     take:
     cfdna_samplesheet    // Channel: subset of input samplesheet or demux_samplesheet
-    input               // Channel: output of basecalling or same as samplesheet
+    input               // Channel: [meta, reads] if FASTQ, [meta, bam, bai] if already mapped
+    is_mapped           // Boolean: true to filter mapped BAMs, false to filter FASTQ reads
 
     main:
 
-    if (params.skip_basecalling && !params.use_bonefish) {
-
-        ch_fastq = input
-            .branch { meta, files ->
-            multiple: files.isDirectory() && files.listFiles().findAll { f -> f.name ==~ /.*\.(fastq|fq)(\.gz)?$/ }.size() > 1
-            single: true
-            }
-
-        CAT_FASTQ(ch_fastq.multiple.map{ meta, files -> tuple([id: meta.id, single_end: true], files) })
-
-        ch_input = CAT_FASTQ.out.reads.map { meta, file -> tuple(id:meta.id, file)}
-            .mix(ch_fastq.single)
-
-    } else if (!params.skip_mapping && !params.use_bonefish) {
-        input
-            .map { meta, reads ->
-                def new_meta = modifyMetaId(meta, 'remove_suffix', '', '', '_pass')
-                tuple(new_meta, reads)
-            }
-            .set { ch_input }
-    }
-
-    if (params.skip_mapping || params.use_bonefish) {
+    if (is_mapped) {
 
         ch_bam = cfdna_samplesheet
             .join(input)
@@ -82,7 +61,38 @@ workflow READS_FILTER {
         ch_reads_out_final = ch_reads_filtered
             .mix(ch_reads_nofilt)
 
+        ch_stats = channel.empty()
+
     } else {
+
+        if (params.skip_basecalling) {
+
+            ch_fastq = input
+                // Exclude ubam input
+                .filter { _meta, files ->
+                    files.isDirectory()
+                        ? files.listFiles().any { f -> f.name ==~ /.*\.(fastq|fq)(\.gz)?$/ }
+                        : files.name ==~ /.*\.(fastq|fq)(\.gz)?$/
+                }
+                .branch { _meta, files ->
+                multiple: files.isDirectory() && files.listFiles().findAll { f -> f.name ==~ /.*\.(fastq|fq)(\.gz)?$/ }.size() > 1
+                single: true
+                }
+
+            CAT_FASTQ(ch_fastq.multiple.map{ meta, files -> tuple([id: meta.id, single_end: true], files) })
+
+            ch_input = CAT_FASTQ.out.reads.map { meta, file -> tuple(id:meta.id, file)}
+                .mix(ch_fastq.single)
+
+        } else {
+            input
+                .map { meta, reads ->
+                    def new_meta = modifyMetaId(meta, 'remove_suffix', '', '', '_pass')
+                    tuple(new_meta, reads)
+                }
+                .set { ch_input }
+        }
+
         ch_cfdna = cfdna_samplesheet
             .join(ch_input)
             .map { meta, _purity, filter, reads ->
@@ -117,16 +127,10 @@ workflow READS_FILTER {
         ch_reads_out_final = ch_reads_filtered
             .mix(ch_reads_nofilt)
 
-    }
-
-    if (!params.skip_mapping && !params.use_bonefish) {
-
         SEQKIT_STATS(ch_reads_out_final)
 
         ch_stats = SEQKIT_STATS.out.stats
 
-    } else {
-        ch_stats = channel.empty()
     }
 
     def topic_versions = channel.topic("versions")

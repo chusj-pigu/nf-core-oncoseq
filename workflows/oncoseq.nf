@@ -11,8 +11,9 @@ include { BASECALL_SIMPLEX   } from '../subworkflows/local/basecalling/basecall_
 include { BASECALL_MULTIPLEX } from '../subworkflows/local/basecalling/basecall_multiplex'
 
 // Read processing
-include { READS_FILTER   } from '../subworkflows/local/read_processing/reads_filter.nf'
-include { SUBSAMPLE_TIME } from '../subworkflows/local/read_processing/subsample_time.nf'
+include { READS_FILTER as READS_FILTER_FASTQ } from '../subworkflows/local/read_processing/reads_filter.nf'
+include { READS_FILTER as READS_FILTER_BAM   } from '../subworkflows/local/read_processing/reads_filter.nf'
+include { SUBSAMPLE_TIME                     } from '../subworkflows/local/read_processing/subsample_time.nf'
 
 // Mapping
 include { MAPPING } from '../subworkflows/local/mapping/mapping'
@@ -102,6 +103,14 @@ def with_full(ch, timed) {
     return params.include_full ? add_full(ch).mix(timed) : timed
 }
 
+/**
+ * True if the input is a FASTQ file, or a directory containing FASTQ files.
+ */
+def has_fastq(input) {
+    def files = input.isDirectory() ? input.listFiles() : [input]
+    return files.any { f -> f.name ==~ /.*\.(fastq|fq)(\.gz)?$/ }
+}
+
 
 workflow ONCOSEQ {
 
@@ -182,18 +191,27 @@ workflow ONCOSEQ {
             .mix(BASECALL_SIMPLEX.out.versions)
     }
 
-    // cfDNA: filter reads before mapping (unless the input is already mapped)
-    if (is_cfdna && !params.skip_mapping && !params.use_bonefish) {
+    // cfDNA: FASTQ reads are filtered before mapping, BAM input is filtered after mapping
+    if (is_cfdna && !params.skip_mapping) {
 
-        READS_FILTER (
+        ch_reads_by_type = ch_reads
+            .branch { _meta, files ->
+                fastq: has_fastq(files)
+                ubam: true
+            }
+
+        READS_FILTER_FASTQ (
             cfdna_samplesheet,
-            ch_reads
+            ch_reads_by_type.fastq,
+            false
         )
 
-        ch_to_map = READS_FILTER.out.reads
+        ch_to_map       = READS_FILTER_FASTQ.out.reads.mix(ch_reads_by_type.ubam)
+        ch_filter_stats = READS_FILTER_FASTQ.out.stats
 
     } else {
-        ch_to_map = ch_reads
+        ch_to_map       = ch_reads
+        ch_filter_stats = channel.empty()
     }
 
     MAPPING(
@@ -202,15 +220,25 @@ workflow ONCOSEQ {
         ch_ref_fai
     )
 
-    // cfDNA with mapped input: filter the BAM after mapping
-    if (is_cfdna && (params.skip_mapping || params.use_bonefish)) {
+    if (is_cfdna) {
 
-        READS_FILTER (
+        // Samples that started as FASTQ are already filtered: only send the others to the BAM filter
+        ch_mapped = MAPPING.out.bam
+            .join(ch_reads.map { meta, files -> tuple(meta, !params.skip_mapping && has_fastq(files)) })
+            .branch { meta, bam, bai, already_filtered ->
+                filtered: already_filtered
+                    return tuple(meta, bam, bai)
+                to_filter: true
+                    return tuple(meta, bam, bai)
+            }
+
+        READS_FILTER_BAM (
             cfdna_samplesheet,
-            MAPPING.out.bam
+            ch_mapped.to_filter,
+            true
         )
 
-        ch_bam_res = READS_FILTER.out.reads
+        ch_bam_res = ch_mapped.filtered.mix(READS_FILTER_BAM.out.reads)
 
     } else {
         ch_bam_res = MAPPING.out.bam
@@ -342,7 +370,7 @@ workflow ONCOSEQ {
 
                 ch_cfdna_full     = with_full(cfdna_samplesheet, ch_cfdna_ss)
                 ch_coverage_final = with_full(MAPPING.out.coverage, CRAMINO.out.stats)
-                ch_seqkit_stats   = with_full(READS_FILTER.out.stats, channel.empty())
+                ch_seqkit_stats   = with_full(ch_filter_stats, channel.empty())
 
                 ch_bam_to_process = params.include_full
                 ? ch_bam_for_calling.filter{ meta, _bam, _bai -> meta.id.contains('FULL') }
@@ -351,7 +379,7 @@ workflow ONCOSEQ {
         } else {
             ch_cfdna_full     = cfdna_samplesheet
             ch_coverage_final = MAPPING.out.coverage
-            ch_seqkit_stats   = READS_FILTER.out.stats
+            ch_seqkit_stats   = ch_filter_stats
             ch_bam_to_process = ch_bam_res
         }
 
@@ -684,7 +712,7 @@ workflow ONCOSEQ {
 
         ch_versions = ch_versions
             .mix(ICHORCNA_CALLING.out.versions)
-            .mix(READS_FILTER.out.versions)
+            .mix(READS_FILTER_BAM.out.versions)
     }
 
     // Filter variants to visualize :
