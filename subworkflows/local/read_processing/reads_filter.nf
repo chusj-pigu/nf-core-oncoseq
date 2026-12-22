@@ -68,15 +68,16 @@ workflow READS_FILTER {
         if (params.skip_basecalling) {
 
             ch_fastq = input
-                // Exclude ubam input
-                .filter { _meta, files ->
-                    files.isDirectory()
-                        ? files.listFiles().any { f -> f.name ==~ /.*\.(fastq|fq)(\.gz)?$/ }
-                        : files.name ==~ /.*\.(fastq|fq)(\.gz)?$/
+                // Directory input: list the FASTQ files it contains (ubam are excluded)
+                .map { meta, reads ->
+                    def files = reads.isDirectory() ? reads.listFiles().sort() : [reads]
+                    tuple(meta, files.findAll { f -> f.name ==~ /.*\.(fastq|fq)(\.gz)?$/ })
                 }
-                .branch { _meta, files ->
-                multiple: files.isDirectory() && files.listFiles().findAll { f -> f.name ==~ /.*\.(fastq|fq)(\.gz)?$/ }.size() > 1
-                single: true
+                .filter { _meta, files -> files }
+                .branch { meta, files ->
+                    multiple: files.size() > 1
+                    single: true
+                        return tuple(meta, files[0])
                 }
 
             CAT_FASTQ(ch_fastq.multiple.map{ meta, files -> tuple([id: meta.id, single_end: true], files) })
